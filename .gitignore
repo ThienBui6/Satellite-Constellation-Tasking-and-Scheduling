@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.venv/
+venv/
+
+# Generated artefacts
+*.png
+*.csv
+*.cbc.log
+ground_tracks.png
+schedule_gantt.png
+method_comparison.png
+benchmark.png
+
+# Scratch
+_extracted_*.txt

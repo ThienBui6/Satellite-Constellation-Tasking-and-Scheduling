@@ -1,0 +1,18 @@
+# Core scientific stack
+numpy>=1.24
+scipy>=1.11
+pandas>=2.0
+
+# Orbital propagation (SGP4 / TLE)
+sgp4>=2.20
+
+# Classical MILP solver (bundles the CBC binary)
+pulp>=2.7
+
+# Quantum layer: QAOA via exact statevector simulation.
+# Only core qiskit is required (qiskit.primitives, qiskit.quantum_info,
+# qiskit.circuit.library). qiskit-aer is optional and auto-detected.
+qiskit>=1.0
+
+# Visualization (optional at runtime; CLI degrades gracefully without it)
+matplotlib>=3.7
