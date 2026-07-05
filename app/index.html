@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Nexorion — Constellation Tasking Dashboard</title>
+<style>
+  :root{
+    --bg:#0a0e17; --panel:#121826; --panel2:#0e1422; --line:#1e2740;
+    --ink:#e7ecf5; --muted:#8390ab; --accent:#ff7a33; --accent2:#4da3ff;
+    --good:#2ec27e; --dim:#3a445f;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;
+    padding:16px 22px;border-bottom:1px solid var(--line);background:var(--panel2)}
+  header h1{font-size:18px;margin:0;letter-spacing:.2px}
+  header h1 b{color:var(--accent)}
+  header .meta{color:var(--muted);font-size:12.5px}
+  .wrap{padding:18px 22px;max-width:1200px;margin:0 auto}
+  .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .card .k{color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.6px}
+  .card .v{font-size:26px;font-weight:650;margin-top:4px}
+  .card .v small{font-size:13px;color:var(--muted);font-weight:400}
+  .card.gain .v{color:var(--good)}
+  .toggle{display:inline-flex;background:var(--panel);border:1px solid var(--line);
+    border-radius:10px;padding:4px;gap:4px;margin-bottom:14px}
+  .toggle button{all:unset;cursor:pointer;padding:7px 14px;border-radius:7px;
+    font-size:13px;color:var(--muted);transition:.15s}
+  .toggle button.on{background:var(--accent);color:#1a1205;font-weight:600}
+  .toggle button.on.opt{background:var(--accent2);color:#06111f}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:14px 16px;margin-bottom:16px}
+  .panel h2{margin:0 0 10px;font-size:13px;color:var(--muted);font-weight:600;
+    text-transform:uppercase;letter-spacing:.6px;display:flex;justify-content:space-between}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin-top:8px}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+  svg{display:block;width:100%;height:auto}
+  .track{fill:none;stroke:var(--accent2);stroke-width:.7;opacity:.18}
+  .grat{stroke:var(--line);stroke-width:.5;fill:none}
+  .frame{fill:#0c1220;stroke:var(--line)}
+  .tgt{cursor:pointer;transition:.12s}
+  .gbar{cursor:pointer}
+  .axis{fill:var(--muted);font-size:9px}
+  #tip{position:fixed;pointer-events:none;background:#05080f;border:1px solid var(--line);
+    border-radius:8px;padding:7px 10px;font-size:12px;opacity:0;transition:.08s;z-index:9;max-width:220px}
+  #tip b{color:var(--accent)}
+  footer{color:var(--muted);font-size:12px;padding:6px 22px 26px;max-width:1200px;margin:0 auto}
+  .err{padding:30px;color:var(--accent)}
+</style>
+</head>
+<body>
+<header>
+  <h1><b>Nexorion</b> · Constellation Tasking & Scheduling</h1>
+  <span class="meta" id="meta">loading…</span>
+</header>
+
+<div class="wrap" id="app"><div class="err" id="err" style="display:none"></div></div>
+<div id="tip"></div>
+
+<script>
+const W=720, H=360;
+const px = lon => (lon+180)/360*W;
+const py = lat => (90-lat)/180*H;
+let DATA=null, method="hybrid";
+
+const tip=document.getElementById('tip');
+function showTip(html,x,y){tip.innerHTML=html;tip.style.opacity=1;
+  tip.style.left=Math.min(x+14,innerWidth-230)+'px';tip.style.top=(y+14)+'px';}
+function hideTip(){tip.style.opacity=0;}
+
+function el(tag,attrs,parent){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);
+  for(const k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e;}
+
+function build(){
+  const m=DATA.methods[method], served=new Set(m.served_ids);
+  document.getElementById('meta').textContent =
+    `${DATA.scenario} · ${DATA.n_sats} satellites · ${DATA.n_requests} requests · `+
+    `${DATA.horizon_min|0} min horizon · ${DATA.n_opportunities} opportunities, ${DATA.n_conflicts} conflicts`;
+
+  const app=document.getElementById('app');
+  app.innerHTML=`
+   <div class="cards">
+     <div class="card"><div class="k">Captured value</div><div class="v">${m.value}<small> / ${DATA.total_value}</small></div></div>
+     <div class="card"><div class="k">Targets served</div><div class="v">${m.served}<small> / ${DATA.n_requests}</small></div></div>
+     <div class="card gain"><div class="k">Gain vs heuristic</div><div class="v">${method==='hybrid'?'+'+DATA.gain_pct+'%':'—'}</div></div>
+     <div class="card"><div class="k">QAOA blocks</div><div class="v">${m.qaoa_blocks||'—'}</div></div>
+   </div>
+   <div class="toggle">
+     <button id="bh" class="${method==='heuristic'?'on':''}">Greedy heuristic</button>
+     <button id="bo" class="${method==='hybrid'?'on opt':''}">Quantum-hybrid ${m.optimal&&method==='hybrid'?'(optimal)':''}</button>
+   </div>
+   <div class="panel">
+     <h2><span>Ground tracks & tasking</span><span>${m.served} of ${DATA.n_requests} targets imaged</span></h2>
+     <svg id="map" viewBox="0 0 ${W} ${H}"></svg>
+     <div class="legend">
+       <span><i style="background:var(--good)"></i>imaged target</span>
+       <span><i style="background:var(--dim)"></i>not imaged</span>
+       <span><i style="background:var(--accent2)"></i>ground track</span>
+       <span><i style="background:var(--accent)"></i>ground station</span>
+     </div>
+   </div>
+   <div class="panel">
+     <h2><span>Schedule timeline (per satellite)</span><span>${m.scheduled} observations</span></h2>
+     <svg id="gantt" viewBox="0 0 ${W} 300"></svg>
+   </div>`;
+  document.getElementById('bh').onclick=()=>{method='heuristic';build();};
+  document.getElementById('bo').onclick=()=>{method='hybrid';build();};
+  drawMap(served); drawGantt(m);
+}
+
+function drawMap(served){
+  const s=document.getElementById('map');
+  el('rect',{x:0,y:0,width:W,height:H,class:'frame',rx:6},s);
+  for(let lon=-150;lon<=150;lon+=30)el('line',{x1:px(lon),y1:0,x2:px(lon),y2:H,class:'grat'},s);
+  for(let lat=-60;lat<=60;lat+=30)el('line',{x1:0,y1:py(lat),x2:W,y2:py(lat),class:'grat'},s);
+  el('line',{x1:0,y1:py(0),x2:W,y2:py(0),class:'grat','stroke-opacity':.6},s);
+  // ground tracks (split at dateline)
+  DATA.tracks.forEach(tr=>{let d='',last=null;
+    tr.forEach(p=>{const x=px(p[0]),y=py(p[1]);
+      if(last&&Math.abs(p[0]-last)>180){d+=` M${x.toFixed(1)} ${y.toFixed(1)}`;}
+      else d+=(d?' L':'M')+x.toFixed(1)+' '+y.toFixed(1);last=p[0];});
+    el('path',{d,class:'track'},s);});
+  // ground stations
+  DATA.stations.forEach(g=>{const x=px(g.lon),y=py(g.lat);
+    const t=el('path',{d:`M${x} ${y-5} L${x+4.5} ${y+3} L${x-4.5} ${y+3} Z`,
+      fill:'var(--accent)','fill-opacity':.9,stroke:'#1a1205','stroke-width':.5},s);
+    t.addEventListener('mousemove',e=>showTip(`<b>${g.name}</b><br>ground station`,e.clientX,e.clientY));
+    t.addEventListener('mouseleave',hideTip);});
+  // targets
+  DATA.targets.forEach(tg=>{const on=served.has(tg.id);
+    const c=el('circle',{cx:px(tg.lon),cy:py(tg.lat),r:on?3.4:2.2,class:'tgt',
+      fill:on?'var(--good)':'var(--dim)',stroke:on?'#0c2a1c':'none','stroke-width':.6,
+      opacity:on?1:.7},s);
+    c.addEventListener('mousemove',e=>showTip(
+      `<b>${tg.id}</b><br>priority ${tg.prio} · ${on?'imaged':'not imaged'}`,e.clientX,e.clientY));
+    c.addEventListener('mouseleave',hideTip);});
+}
+
+function drawGantt(m){
+  const s=document.getElementById('gantt'), GW=W, GH=300, padL=34, padR=8, padT=8, padB=22;
+  const rowsUsed=[...new Set(m.obs.map(o=>o.sat))].sort((a,b)=>a-b);
+  const rowH=Math.max(6,Math.min(16,(GH-padT-padB)/Math.max(rowsUsed.length,1)));
+  const rowOf={}; rowsUsed.forEach((r,i)=>rowOf[r]=i);
+  const T=DATA.horizon_min, xOf=t=>padL+t/T*(GW-padL-padR);
+  // time axis
+  for(let t=0;t<=T;t+=Math.max(15,Math.round(T/8/15)*15)){
+    el('line',{x1:xOf(t),y1:padT,x2:xOf(t),y2:GH-padB,stroke:'var(--line)','stroke-width':.5},s);
+    const tx=el('text',{x:xOf(t),y:GH-padB+12,'text-anchor':'middle',class:'axis'},s);
+    tx.textContent=t+'m';}
+  // value -> colour ramp
+  const col=v=>{const t=Math.min(v/5,1);return `hsl(${28+ (1-t)*0}deg ${60+t*30}% ${40+t*22}%)`;};
+  m.obs.forEach(o=>{const y=padT+rowOf[o.sat]*rowH;
+    const x=xOf(o.s), w=Math.max(2,xOf(o.e)-xOf(o.s));
+    const b=el('rect',{x,y:y+1,width:w,height:Math.max(3,rowH-2),rx:1.5,class:'gbar',
+      fill:col(o.v),stroke:'#06101e','stroke-width':.4},s);
+    b.addEventListener('mousemove',e=>showTip(
+      `<b>SAT-${String(o.sat).padStart(2,'0')}</b> → ${o.tgt}<br>`+
+      `${o.s.toFixed(1)}–${o.e.toFixed(1)} min · value ${o.v}`,e.clientX,e.clientY));
+    b.addEventListener('mouseleave',hideTip);});
+  rowsUsed.forEach(r=>{const y=padT+rowOf[r]*rowH;
+    const tx=el('text',{x:4,y:y+rowH*0.72,class:'axis'},s);tx.textContent='S'+String(r).padStart(2,'0');});
+}
+
+fetch('data.json').then(r=>r.json()).then(d=>{DATA=d;build();})
+  .catch(()=>{document.getElementById('err').style.display='block';
+    document.getElementById('err').innerHTML=
+      'Could not load <b>data.json</b>. Run it through a local server:<br><br>'+
+      '<code>cd app &amp;&amp; python -m http.server 8000</code><br>then open '+
+      '<code>http://localhost:8000</code> · (or run <code>python app/export.py</code> first).';});
+</script>
+<footer>Nexorion Spacetech · hybrid quantum-classical scheduler · toggle methods to see the value the greedy baseline leaves uncaptured.</footer>
+</body>
+</html>

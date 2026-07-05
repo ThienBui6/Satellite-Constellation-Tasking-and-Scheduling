@@ -1,0 +1,2 @@
+[console_scripts]
+nexorion = nexorion.cli:main
